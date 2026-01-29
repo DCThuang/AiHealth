@@ -27,8 +27,10 @@ import {
   Loader2,
   Save,
   Bot,
-  User,
+  User as UserIcon,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import ReportActions from '@/components/ReportActions';
 
 const emotions = [
   { name: '平静', icon: Leaf, color: '#34C759' },
@@ -823,7 +825,7 @@ export default function MentalPage() {
                         : 'bg-gradient-to-br from-[#9B8EC5] to-[#7B6BA5]'
                     }`}>
                       {msg.role === 'user' ? (
-                        <User className="w-4 h-4 text-white" />
+                        <UserIcon className="w-4 h-4 text-white" />
                       ) : (
                         <Bot className="w-4 h-4 text-white" />
                       )}
@@ -833,11 +835,15 @@ export default function MentalPage() {
                         ? 'bg-[var(--color-primary)] text-white'
                         : 'bg-[var(--color-bg)]'
                     }`}>
-                      <p className={`text-sm whitespace-pre-wrap ${
-                        msg.role === 'user' ? 'text-white' : 'text-[var(--color-text)]'
-                      }`}>
-                        {msg.content}
-                      </p>
+                      {msg.role === 'user' ? (
+                        <p className="text-sm whitespace-pre-wrap text-white">
+                          {msg.content}
+                        </p>
+                      ) : (
+                        <div className="markdown-content text-sm">
+                          <ReactMarkdown>{msg.content}</ReactMarkdown>
+                        </div>
+                      )}
                     </div>
                   </motion.div>
                 ))}
@@ -884,6 +890,22 @@ export default function MentalPage() {
                     <Send className="w-5 h-5" />
                   </button>
                 </div>
+                
+                {/* 保存对话功能 */}
+                {chatMessages.length > 1 && (
+                  <div className="mt-3">
+                    <ReportActions
+                      type="mental"
+                      title={`心理咨询对话记录 - ${new Date().toLocaleDateString('zh-CN')}`}
+                      content={chatMessages.map(msg => 
+                        `**${msg.role === 'user' ? '我' : 'AI助手'}**：${msg.content}`
+                      ).join('\n\n')}
+                      context={{ emotions: selectedEmotions }}
+                      aiProvider="AI"
+                    />
+                  </div>
+                )}
+                
                 <p className="text-xs text-[var(--color-text-muted)] text-center mt-3">
                   AI助手仅提供情感支持，如有严重心理问题请寻求专业帮助
                 </p>

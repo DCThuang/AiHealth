@@ -29,6 +29,8 @@ import {
   Check,
   History,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import ReportActions from '@/components/ReportActions';
 
 interface Medication {
   _id: string;
@@ -76,6 +78,39 @@ const frequencyOptions = [
   { label: '需要时吃', value: '需要时服用', times: 0 },
 ];
 
+// 剂型对应的单位选项
+const formUnitMap: Record<string, { unit: string; options: number[]; step: number }> = {
+  '片剂': { unit: '片', options: [0.5, 1, 1.5, 2, 3], step: 0.5 },
+  '胶囊': { unit: '粒', options: [1, 2, 3, 4], step: 1 },
+  '颗粒': { unit: '包', options: [0.5, 1, 2, 3], step: 0.5 },
+  '颗粒剂': { unit: '包', options: [0.5, 1, 2, 3], step: 0.5 },
+  '散剂': { unit: '袋', options: [0.5, 1, 2, 3], step: 0.5 },
+  '口服液': { unit: 'ml', options: [5, 10, 15, 20, 30], step: 5 },
+  '糖浆': { unit: 'ml', options: [5, 10, 15, 20, 30], step: 5 },
+  '滴剂': { unit: '滴', options: [5, 10, 15, 20, 30], step: 5 },
+  '注射剂': { unit: '支', options: [1, 2], step: 1 },
+  '膏剂': { unit: '次', options: [1, 2, 3], step: 1 },
+  '贴剂': { unit: '贴', options: [1, 2], step: 1 },
+  '栓剂': { unit: '枚', options: [1, 2], step: 1 },
+  '丸剂': { unit: '丸', options: [3, 6, 9, 12], step: 3 },
+  '软膏': { unit: '次', options: [1, 2, 3], step: 1 },
+  '喷雾剂': { unit: '喷', options: [1, 2, 3, 4], step: 1 },
+  '气雾剂': { unit: '喷', options: [1, 2, 3, 4], step: 1 },
+  '默认': { unit: '片/粒', options: [0.5, 1, 1.5, 2, 3], step: 0.5 },
+};
+
+// 获取剂型对应的单位信息
+const getUnitInfo = (form: string | undefined) => {
+  if (!form) return formUnitMap['默认'];
+  // 尝试匹配
+  for (const [key, value] of Object.entries(formUnitMap)) {
+    if (form.includes(key) || key.includes(form)) {
+      return value;
+    }
+  }
+  return formUnitMap['默认'];
+};
+
 const colorPalette = [
   '#E8846C', '#4A90A4', '#9B8EC5', '#F5A623', '#34C759', '#FF3B30', '#6BADC0', '#D4A5A5'
 ];
@@ -98,6 +133,12 @@ export default function MedicationPage() {
   const [isRecording, setIsRecording] = useState(false);
   const [isRecognizing, setIsRecognizing] = useState(false);
   const [recognizedMedicine, setRecognizedMedicine] = useState<MedicineInfo | null>(null);
+  
+  // 识别确认模态框
+  const [showRecognitionConfirm, setShowRecognitionConfirm] = useState(false);
+  const [recognitionStep, setRecognitionStep] = useState<'recognizing' | 'confirm' | 'dosage'>('recognizing');
+  const [selectedUnit, setSelectedUnit] = useState('片');
+  const [selectedDosageOption, setSelectedDosageOption] = useState<number>(1);
   
   // 简化表单
   const [simpleName, setSimpleName] = useState('');
@@ -171,9 +212,11 @@ export default function MedicationPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     
+    // 打开确认模态框，显示识别中状态
+    setShowRecognitionConfirm(true);
+    setRecognitionStep('recognizing');
     setInputMode('photo');
     setIsRecognizing(true);
-    setShowMedicineInfo(true);
     
     try {
       const formData = new FormData();
@@ -189,14 +232,29 @@ export default function MedicationPage() {
       if (data.success && data.medicine) {
         setRecognizedMedicine(data.medicine);
         setSimpleName(data.medicine.name || '');
+        
+        // 根据剂型设置默认单位和数量
+        const unitInfo = getUnitInfo(data.medicine.form);
+        setSelectedUnit(unitInfo.unit);
+        setSelectedDosageOption(unitInfo.options[1] || 1);
+        
+        // 切换到确认步骤
+        setRecognitionStep('confirm');
       } else if (data.error) {
         setMessage({ type: 'error', text: data.error });
+        setShowRecognitionConfirm(false);
       }
     } catch (error) {
       console.error('Image recognition error:', error);
       setMessage({ type: 'error', text: '图片识别失败' });
+      setShowRecognitionConfirm(false);
     } finally {
       setIsRecognizing(false);
+    }
+    
+    // 清空 input，允许重复选择同一文件
+    if (e.target) {
+      e.target.value = '';
     }
   };
   
@@ -333,6 +391,63 @@ export default function MedicationPage() {
       if (response.ok) {
         setMessage({ type: 'success', text: '药物添加成功！' });
         setShowAddModal(false);
+        resetForm();
+        loadMedications();
+      } else {
+        setMessage({ type: 'error', text: data.error || '添加失败' });
+      }
+    } catch (error) {
+      console.error('Add medication error:', error);
+      setMessage({ type: 'error', text: '添加失败，请稍后重试' });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+  
+  // 确认识别结果并添加药物
+  const handleConfirmRecognition = async () => {
+    if (!recognizedMedicine?.name && !simpleName.trim()) {
+      setMessage({ type: 'error', text: '请确认药物名称' });
+      return;
+    }
+    
+    setIsSaving(true);
+    setMessage(null);
+    
+    try {
+      const medName = simpleName.trim() || recognizedMedicine?.name || '';
+      
+      // 构建剂量描述
+      let dosage = `${selectedDosageOption}${selectedUnit}`;
+      if (recognizedMedicine?.specification) {
+        dosage += ` (${recognizedMedicine.specification})`;
+      }
+      
+      const medData = {
+        name: medName,
+        dosage,
+        dosagePerUnit: recognizedMedicine?.dosagePerUnit,
+        unit: selectedUnit,
+        quantity: selectedDosageOption,
+        frequency: simpleFrequency,
+        timeOfDay: simpleFrequency === '每日三次' ? ['08:00', '12:00', '18:00'] :
+                   simpleFrequency === '每日两次' ? ['08:00', '18:00'] :
+                   simpleFrequency === '每日一次' ? ['08:00'] : [],
+        purpose: recognizedMedicine?.indications?.[0] || '',
+        notes: recognizedMedicine?.usage || '',
+      };
+      
+      const response = await fetch('/api/medications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(medData),
+      });
+      
+      const data = await response.json();
+      
+      if (response.ok) {
+        setMessage({ type: 'success', text: `${medName} 添加成功！每次${selectedDosageOption}${selectedUnit}，${simpleFrequency}` });
+        setShowRecognitionConfirm(false);
         resetForm();
         loadMedications();
       } else {
@@ -780,6 +895,208 @@ export default function MedicationPage() {
         </div>
       </div>
 
+      {/* Recognition Confirm Modal - 识别确认弹窗 */}
+      <AnimatePresence>
+        {showRecognitionConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+            onClick={() => {
+              if (!isRecognizing) {
+                setShowRecognitionConfirm(false);
+                resetForm();
+              }
+            }}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              className="bg-[var(--color-bg-card)] rounded-2xl w-full max-w-md overflow-hidden shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* 识别中状态 */}
+              {recognitionStep === 'recognizing' && (
+                <div className="p-8 text-center">
+                  <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-[var(--color-primary)]/10 flex items-center justify-center">
+                    <Loader2 className="w-10 h-10 text-[var(--color-primary)] animate-spin" />
+                  </div>
+                  <h3 className="text-xl font-semibold text-[var(--color-text)] mb-2">
+                    正在识别药品...
+                  </h3>
+                  <p className="text-[var(--color-text-muted)]">
+                    AI正在分析图片中的药品信息
+                  </p>
+                </div>
+              )}
+              
+              {/* 确认药品信息 */}
+              {recognitionStep === 'confirm' && recognizedMedicine && (
+                <>
+                  <div className="p-6 border-b border-[var(--color-border-light)] bg-gradient-to-r from-emerald-500/10 to-teal-500/10">
+                    <div className="flex items-start gap-4">
+                      <div className="w-14 h-14 rounded-xl bg-emerald-500/20 flex items-center justify-center flex-shrink-0">
+                        <CheckCircle2 className="w-7 h-7 text-emerald-500" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-lg font-semibold text-[var(--color-text)] truncate">
+                          {recognizedMedicine.name || '未能识别药名'}
+                        </h3>
+                        {recognizedMedicine.brand && (
+                          <p className="text-sm text-[var(--color-text-secondary)]">{recognizedMedicine.brand}</p>
+                        )}
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          {recognizedMedicine.form && (
+                            <span className="px-2 py-0.5 rounded-full text-xs bg-[var(--color-primary)]/10 text-[var(--color-primary)]">
+                              {recognizedMedicine.form}
+                            </span>
+                          )}
+                          {recognizedMedicine.specification && (
+                            <span className="px-2 py-0.5 rounded-full text-xs bg-amber-500/10 text-amber-600">
+                              {recognizedMedicine.specification}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="p-6 space-y-5">
+                    {/* 药名确认/修改 */}
+                    <div>
+                      <label className="text-sm font-medium text-[var(--color-text)] block mb-2">
+                        药品名称
+                      </label>
+                      <input
+                        type="text"
+                        className="input"
+                        value={simpleName}
+                        onChange={(e) => setSimpleName(e.target.value)}
+                        placeholder="确认或修改药品名称"
+                      />
+                    </div>
+                    
+                    {/* 用量选择 */}
+                    <div>
+                      <label className="text-sm font-medium text-[var(--color-text)] block mb-3">
+                        每次吃多少？
+                      </label>
+                      <div className="grid grid-cols-5 gap-2">
+                        {getUnitInfo(recognizedMedicine.form).options.map((opt) => (
+                          <button
+                            key={opt}
+                            onClick={() => setSelectedDosageOption(opt)}
+                            className={`py-3 rounded-xl text-center font-medium transition-all ${
+                              selectedDosageOption === opt
+                                ? 'bg-[var(--color-primary)] text-white shadow-lg scale-105'
+                                : 'bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--color-primary)]/10'
+                            }`}
+                          >
+                            <span className="text-lg">{opt}</span>
+                            <span className="text-xs block opacity-80">{selectedUnit}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {/* 自定义数量 */}
+                      <div className="mt-3 flex items-center gap-3">
+                        <span className="text-sm text-[var(--color-text-muted)]">或自定义：</span>
+                        <div className="flex items-center gap-2 flex-1">
+                          <button
+                            onClick={() => setSelectedDosageOption(Math.max(0.5, selectedDosageOption - getUnitInfo(recognizedMedicine.form).step))}
+                            className="w-10 h-10 rounded-lg bg-[var(--color-bg)] hover:bg-[var(--color-primary)]/10 text-lg font-semibold transition-colors"
+                          >
+                            -
+                          </button>
+                          <input
+                            type="number"
+                            className="input text-center w-20"
+                            value={selectedDosageOption}
+                            onChange={(e) => setSelectedDosageOption(Math.max(0.5, parseFloat(e.target.value) || 0.5))}
+                            step={getUnitInfo(recognizedMedicine.form).step}
+                            min="0.5"
+                          />
+                          <button
+                            onClick={() => setSelectedDosageOption(selectedDosageOption + getUnitInfo(recognizedMedicine.form).step)}
+                            className="w-10 h-10 rounded-lg bg-[var(--color-bg)] hover:bg-[var(--color-primary)]/10 text-lg font-semibold transition-colors"
+                          >
+                            +
+                          </button>
+                          <span className="text-[var(--color-text-muted)]">{selectedUnit}</span>
+                        </div>
+                      </div>
+                    </div>
+                    
+                    {/* 服用频率 */}
+                    <div>
+                      <label className="text-sm font-medium text-[var(--color-text)] block mb-3">
+                        多久吃一次？
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {frequencyOptions.map((opt) => (
+                          <button
+                            key={opt.value}
+                            onClick={() => setSimpleFrequency(opt.value)}
+                            className={`p-3 rounded-xl text-sm font-medium transition-all ${
+                              simpleFrequency === opt.value
+                                ? 'bg-[var(--color-primary)] text-white'
+                                : 'bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--color-primary)]/10'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    
+                    {/* 用药摘要 */}
+                    <div className="p-4 rounded-xl bg-[var(--color-bg)] border border-[var(--color-border-light)]">
+                      <p className="text-sm text-[var(--color-text-muted)] mb-1">用药方案：</p>
+                      <p className="font-medium text-[var(--color-text)]">
+                        {simpleName || recognizedMedicine.name} - 每次 <span className="text-[var(--color-primary)]">{selectedDosageOption}{selectedUnit}</span>
+                        {recognizedMedicine.specification && ` (${recognizedMedicine.specification})`}，
+                        <span className="text-[var(--color-primary)]">{simpleFrequency}</span>
+                      </p>
+                    </div>
+                    
+                    {/* 操作按钮 */}
+                    <div className="flex gap-3 pt-2">
+                      <button
+                        className="btn btn-secondary flex-1"
+                        onClick={() => {
+                          setShowRecognitionConfirm(false);
+                          resetForm();
+                        }}
+                      >
+                        取消
+                      </button>
+                      <button
+                        className="btn btn-primary flex-1"
+                        onClick={handleConfirmRecognition}
+                        disabled={isSaving}
+                      >
+                        {isSaving ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                            保存中...
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4 mr-2" />
+                            确认添加
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Add Medication Modal - Simplified */}
       <AnimatePresence>
         {showAddModal && (
@@ -1090,7 +1407,7 @@ export default function MedicationPage() {
                   <X className="w-5 h-5 text-[var(--color-text-muted)]" />
                 </button>
               </div>
-              <div className="p-6 overflow-y-auto max-h-[60vh]">
+              <div className="p-6 overflow-y-auto max-h-[55vh]">
                 {isChecking ? (
                   <div className="flex flex-col items-center justify-center py-12">
                     <Loader2 className="w-10 h-10 animate-spin text-[var(--color-primary)] mb-4" />
@@ -1112,7 +1429,20 @@ export default function MedicationPage() {
                         ))}
                       </div>
                     </div>
-                    <div className="whitespace-pre-wrap">{interactionResult}</div>
+                    <div className="markdown-content">
+                      <ReactMarkdown>{interactionResult}</ReactMarkdown>
+                    </div>
+                    
+                    {/* 保存和导出操作 */}
+                    {interactionResult && (
+                      <ReportActions
+                        type="medication"
+                        title={`药物相互作用分析 - ${medications.map(m => m.name).join('、')}`}
+                        content={interactionResult}
+                        context={{ medications: medications.map(m => m.name) }}
+                        aiProvider="Deepseek"
+                      />
+                    )}
                   </div>
                 )}
               </div>

@@ -6,11 +6,22 @@
  * 2. 通义千问 (Qwen) - 阿里云，100万tokens/月免费
  * 3. 智谱AI (GLM) - 清华系，新用户500万tokens
  * 4. OpenAI - 需要付费，作为备选
+ * 
+ * 视觉识别：
+ * - 阿里云 Qwen-VL (推荐)
+ * - 智谱 GLM-4V
+ * - OpenAI GPT-4 Vision
  */
 
 export interface AIMessage {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | AIMessageContent[];
+}
+
+export interface AIMessageContent {
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string };
 }
 
 export interface AIResponse {
@@ -19,7 +30,7 @@ export interface AIResponse {
   model: string;
 }
 
-// AI提供商配置
+// 文本 AI 提供商配置
 const AI_PROVIDERS = {
   deepseek: {
     name: 'Deepseek',
@@ -47,7 +58,30 @@ const AI_PROVIDERS = {
   },
 };
 
+// 视觉 AI 提供商配置
+const VISION_PROVIDERS = {
+  dashscope: {
+    name: '阿里云 Qwen-VL',
+    baseUrl: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation',
+    model: 'qwen-vl-plus',
+    envKey: 'DASHSCOPE_API_KEY',
+  },
+  zhipu: {
+    name: '智谱 GLM-4V',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    model: 'glm-4v',
+    envKey: 'ZHIPU_API_KEY',
+  },
+  openai: {
+    name: 'OpenAI GPT-4V',
+    baseUrl: 'https://api.openai.com/v1/chat/completions',
+    model: 'gpt-4o',
+    envKey: 'OPENAI_API_KEY',
+  },
+};
+
 type ProviderKey = keyof typeof AI_PROVIDERS;
+type VisionProviderKey = keyof typeof VISION_PROVIDERS;
 
 // 获取可用的AI提供商
 function getAvailableProvider(): { key: ProviderKey; config: typeof AI_PROVIDERS[ProviderKey]; apiKey: string } | null {
@@ -305,5 +339,211 @@ export async function evaluateRehabProgress(data: {
 `;
   
   return callAI([{ role: 'user', content: userMessage }], HEALTH_SYSTEM_PROMPT);
+}
+
+// ==========================================
+// 视觉 AI 服务
+// ==========================================
+
+// 获取可用的视觉 AI 提供商
+function getAvailableVisionProvider(): { key: VisionProviderKey; config: typeof VISION_PROVIDERS[VisionProviderKey]; apiKey: string } | null {
+  // 优先使用 DASHSCOPE（阿里云）
+  const dashscopeKey = process.env.DASHSCOPE_API_KEY;
+  if (dashscopeKey) {
+    return { 
+      key: 'dashscope', 
+      config: VISION_PROVIDERS.dashscope, 
+      apiKey: dashscopeKey 
+    };
+  }
+  
+  // 其次使用智谱
+  const zhipuKey = process.env.ZHIPU_API_KEY;
+  if (zhipuKey) {
+    return { 
+      key: 'zhipu', 
+      config: VISION_PROVIDERS.zhipu, 
+      apiKey: zhipuKey 
+    };
+  }
+  
+  // 最后使用 OpenAI
+  const openaiKey = process.env.OPENAI_API_KEY;
+  if (openaiKey) {
+    return { 
+      key: 'openai', 
+      config: VISION_PROVIDERS.openai, 
+      apiKey: openaiKey 
+    };
+  }
+  
+  return null;
+}
+
+// 调用视觉 AI API
+export async function callVisionAI(
+  imageBase64: string, 
+  mimeType: string,
+  prompt: string
+): Promise<AIResponse> {
+  const provider = getAvailableVisionProvider();
+  
+  if (!provider) {
+    return {
+      content: JSON.stringify({ error: '未配置视觉AI服务', suggestion: '请在 .env.local 中配置 DASHSCOPE_API_KEY' }),
+      provider: 'None',
+      model: 'none',
+    };
+  }
+  
+  const { key, config, apiKey } = provider;
+  
+  console.log(`Using vision provider: ${config.name}`);
+  
+  try {
+    let response: Response;
+    
+    if (key === 'dashscope') {
+      // 阿里云 Qwen-VL API 格式
+      response = await fetch(config.baseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: process.env.VISION_MODEL || config.model,
+          input: {
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { image: `data:${mimeType};base64,${imageBase64}` },
+                  { text: prompt }
+                ]
+              }
+            ]
+          },
+          parameters: {
+            max_tokens: 1500,
+          }
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('Dashscope Vision API error:', response.status, errorText);
+        throw new Error(`Vision API error: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      const content = data.output?.choices?.[0]?.message?.content?.[0]?.text || 
+                      data.output?.text || 
+                      JSON.stringify(data);
+      
+      return {
+        content,
+        provider: config.name,
+        model: config.model,
+      };
+      
+    } else if (key === 'zhipu') {
+      // 智谱 GLM-4V API 格式
+      response = await fetch(config.baseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } }
+              ]
+            }
+          ],
+          max_tokens: 1500,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('Zhipu Vision API error:', response.status, errorText);
+        throw new Error(`Vision API error: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      return {
+        content: data.choices?.[0]?.message?.content || '',
+        provider: config.name,
+        model: config.model,
+      };
+      
+    } else {
+      // OpenAI GPT-4V API 格式
+      response = await fetch(config.baseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } }
+              ]
+            }
+          ],
+          max_tokens: 1500,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('OpenAI Vision API error:', response.status, errorText);
+        throw new Error(`Vision API error: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      return {
+        content: data.choices?.[0]?.message?.content || '',
+        provider: config.name,
+        model: config.model,
+      };
+    }
+    
+  } catch (error) {
+    console.error('Vision AI call failed:', error);
+    return {
+      content: JSON.stringify({ error: '视觉AI调用失败', detail: String(error) }),
+      provider: config.name,
+      model: config.model,
+    };
+  }
+}
+
+// 获取当前配置的 AI 服务信息
+export function getAIConfig() {
+  const textProvider = getAvailableProvider();
+  const visionProvider = getAvailableVisionProvider();
+  
+  return {
+    text: textProvider ? {
+      provider: textProvider.config.name,
+      model: textProvider.config.model,
+    } : null,
+    vision: visionProvider ? {
+      provider: visionProvider.config.name,
+      model: visionProvider.config.model,
+    } : null,
+  };
 }
 

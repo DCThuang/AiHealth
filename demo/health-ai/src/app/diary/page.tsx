@@ -30,6 +30,8 @@ import {
   Trash2,
   Clock,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import { exportToPdf } from '@/lib/pdf-export';
 
 const moodIcons = [
   { value: 1, icon: Angry, label: '很差', color: '#FF3B30' },
@@ -301,37 +303,25 @@ ${recentLogs.slice(0, 5).map(log => {
     }
   };
   
-  // 下载报告
-  const handleDownloadReport = (content: string, title: string) => {
-    const now = new Date();
-    const filename = `${title || '健康报告'}_${now.toISOString().split('T')[0]}.txt`;
-    
-    const reportContent = `
-=====================================
-${title || '健康分析报告'}
-生成时间：${now.toLocaleString('zh-CN')}
-=====================================
-
-${content}
-
-=====================================
-免责声明：
-此报告由AI生成，仅供参考。
-如有健康问题，请咨询专业医生。
-=====================================
-    `.trim();
-    
-    const blob = new Blob([reportContent], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    
-    setMessage({ type: 'success', text: '报告已下载！' });
+  // 下载报告为 PDF
+  const [isExporting, setIsExporting] = useState(false);
+  
+  const handleDownloadReport = async (content: string, title: string) => {
+    setIsExporting(true);
+    try {
+      await exportToPdf({
+        title: title || '健康分析报告',
+        content,
+        type: 'diary',
+        provider: aiProvider || 'AI',
+      });
+      setMessage({ type: 'success', text: 'PDF 已下载！' });
+    } catch (error) {
+      console.error('Export PDF error:', error);
+      setMessage({ type: 'error', text: 'PDF 导出失败' });
+    } finally {
+      setIsExporting(false);
+    }
   };
   
   // 删除报告
@@ -872,8 +862,8 @@ ${content}
                     <p className="text-[var(--color-text-secondary)]">AI正在分析您的健康数据...</p>
                   </div>
                 ) : (
-                  <div className="prose prose-sm max-w-none text-[var(--color-text-secondary)]">
-                    <div className="whitespace-pre-wrap">{aiInsights}</div>
+                  <div className="markdown-content">
+                    <ReactMarkdown>{aiInsights}</ReactMarkdown>
                   </div>
                 )}
               </div>
@@ -900,11 +890,16 @@ ${content}
                         </button>
                       )}
                       <button
-                        onClick={() => handleDownloadReport(aiInsights, selectedReport?.title || '')}
+                        onClick={() => handleDownloadReport(aiInsights, selectedReport?.title || '健康分析报告')}
+                        disabled={isExporting}
                         className="btn btn-secondary py-2 px-4 text-sm"
                       >
-                        <Download className="w-4 h-4" />
-                        下载
+                        {isExporting ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Download className="w-4 h-4" />
+                        )}
+                        导出PDF
                       </button>
                       <button
                         onClick={handleAiAnalysis}

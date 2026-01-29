@@ -18,6 +18,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Heart,
+  FileText,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -90,6 +91,13 @@ const menuItems = [
     href: '/emergency',
     color: '#FF3B30',
     description: '急救指导、紧急处理',
+  },
+  {
+    title: '我的报告',
+    icon: FileText,
+    href: '/reports',
+    color: '#9B8EC5',
+    description: '查看、导出历史报告',
   },
 ];
 

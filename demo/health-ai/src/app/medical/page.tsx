@@ -22,6 +22,8 @@ import {
   ClipboardList,
   Stethoscope,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import ReportActions from '@/components/ReportActions';
 
 interface MedicalVisit {
   _id: string;
@@ -835,31 +837,37 @@ export default function MedicalPage() {
                   <X className="w-5 h-5 text-[var(--color-text-muted)]" />
                 </button>
               </div>
-              <div className="p-6 overflow-y-auto max-h-[50vh]">
+              <div className="p-6 overflow-y-auto max-h-[55vh]">
                 {isAnalyzing ? (
                   <div className="flex flex-col items-center justify-center py-12">
                     <Loader2 className="w-10 h-10 animate-spin text-[var(--color-primary)] mb-4" />
                     <p className="text-[var(--color-text-secondary)]">AI正在分析就诊信息...</p>
                   </div>
                 ) : (
-                  <div className="prose prose-sm max-w-none text-[var(--color-text-secondary)]">
-                    <div className="whitespace-pre-wrap">{aiInsights}</div>
+                  <div>
+                    <div className="markdown-content">
+                      <ReactMarkdown>{aiInsights}</ReactMarkdown>
+                    </div>
+                    {aiInsights && (
+                      <ReportActions
+                        type="medical"
+                        title={`${selectedVisit?.department || '就诊'}准备指南`}
+                        content={aiInsights}
+                        context={{ 
+                          hospital: selectedVisit?.hospital,
+                          doctor: selectedVisit?.doctor,
+                        }}
+                        aiProvider="AI"
+                      />
+                    )}
                   </div>
                 )}
               </div>
               <div className="p-4 border-t border-[var(--color-border-light)] bg-[var(--color-bg)]">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-xs text-[var(--color-text-muted)] flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" />
-                    AI建议仅供参考
-                  </p>
-                  {!isAnalyzing && aiInsights && (
-                    <button onClick={handleAiAnalysis} className="btn btn-primary py-2 px-4 text-sm">
-                      <RefreshCw className="w-4 h-4" />
-                      重新生成
-                    </button>
-                  )}
-                </div>
+                <p className="text-xs text-[var(--color-text-muted)] text-center flex items-center justify-center gap-1">
+                  <AlertCircle className="w-3 h-3" />
+                  AI建议仅供参考
+                </p>
               </div>
             </motion.div>
           </motion.div>

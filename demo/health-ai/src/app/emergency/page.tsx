@@ -21,7 +21,11 @@ import {
   Send,
   Thermometer,
   Wind,
+  BookOpen,
 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import ReportActions from '@/components/ReportActions';
+import { hasPresetGuide, loadPresetGuide } from '@/lib/emergency-guides';
 
 interface EmergencyCategory {
   id: string;
@@ -98,6 +102,7 @@ export default function EmergencyPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [showInsightModal, setShowInsightModal] = useState(false);
   const [aiGuidance, setAiGuidance] = useState('');
+  const [isPresetGuide, setIsPresetGuide] = useState(false);
 
   const handleGetGuidance = async (situation?: string) => {
     const emergencySituation = situation || selectedSituation || customSituation;
@@ -106,8 +111,21 @@ export default function EmergencyPage() {
     setIsAnalyzing(true);
     setShowInsightModal(true);
     setAiGuidance('');
+    setIsPresetGuide(false);
 
     try {
+      // 首先尝试加载预设的急救指南
+      if (hasPresetGuide(emergencySituation)) {
+        const presetContent = await loadPresetGuide(emergencySituation);
+        if (presetContent) {
+          setAiGuidance(presetContent);
+          setIsPresetGuide(true);
+          setIsAnalyzing(false);
+          return;
+        }
+      }
+
+      // 如果没有预设指南或加载失败，则调用 AI
       const context = `
 紧急情况类型：${selectedCategory?.name || '未分类'}
 具体情况：${emergencySituation}
@@ -273,25 +291,39 @@ export default function EmergencyPage() {
               <h2 className="font-semibold text-[var(--color-text)]">{selectedCategory.name} - 常见情况</h2>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              {selectedCategory.situations.map((situation) => (
-                <motion.button
-                  key={situation}
-                  className={`p-4 rounded-xl text-left transition-all ${
-                    selectedSituation === situation
-                      ? 'ring-2 ring-offset-2'
-                      : 'bg-[var(--color-bg)] hover:shadow-md'
-                  }`}
-                  style={{
-                    backgroundColor: selectedSituation === situation ? `${selectedCategory.color}15` : undefined,
-                    ringColor: selectedCategory.color,
-                  }}
-                  onClick={() => setSelectedSituation(situation)}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <span className="font-medium text-[var(--color-text)]">{situation}</span>
-                </motion.button>
-              ))}
+              {selectedCategory.situations.map((situation) => {
+                const hasGuide = hasPresetGuide(situation);
+                return (
+                  <motion.button
+                    key={situation}
+                    className={`p-4 rounded-xl text-left transition-all ${
+                      selectedSituation === situation
+                        ? 'ring-2 ring-offset-2'
+                        : 'bg-[var(--color-bg)] hover:shadow-md'
+                    }`}
+                    style={{
+                      backgroundColor: selectedSituation === situation ? `${selectedCategory.color}15` : undefined,
+                      ringColor: selectedCategory.color,
+                    }}
+                    onClick={() => setSelectedSituation(situation)}
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-[var(--color-text)]">{situation}</span>
+                      {hasGuide && (
+                        <BookOpen 
+                          className="w-4 h-4 text-emerald-500" 
+                          title="有预设指南，无需联网"
+                        />
+                      )}
+                    </div>
+                    {hasGuide && (
+                      <span className="text-xs text-emerald-600 mt-1 block">预设指南</span>
+                    )}
+                  </motion.button>
+                );
+              })}
             </div>
 
             {selectedSituation && (
@@ -453,9 +485,12 @@ export default function EmergencyPage() {
                     <AlertTriangle className="w-5 h-5 text-white" />
                   </div>
                   <div>
-                    <h2 className="font-semibold text-red-600">AI 急救指导</h2>
+                    <h2 className="font-semibold text-red-600">
+                      {isPresetGuide ? '急救指南' : 'AI 急救指导'}
+                    </h2>
                     <p className="text-sm text-red-500/80">
                       {selectedSituation || customSituation}
+                      {isPresetGuide && ' · 预设指南'}
                     </p>
                   </div>
                 </div>
@@ -466,7 +501,7 @@ export default function EmergencyPage() {
                   <X className="w-5 h-5 text-[var(--color-text-muted)]" />
                 </button>
               </div>
-              <div className="p-6 overflow-y-auto max-h-[50vh]">
+              <div className="p-6 overflow-y-auto max-h-[55vh]">
                 {isAnalyzing ? (
                   <div className="flex flex-col items-center justify-center py-12">
                     <Loader2 className="w-10 h-10 animate-spin text-red-500 mb-4" />
@@ -474,37 +509,40 @@ export default function EmergencyPage() {
                     <p className="text-sm text-red-500 mt-2">如情况危急，请立即拨打120</p>
                   </div>
                 ) : (
-                  <div className="prose prose-sm max-w-none text-[var(--color-text-secondary)]">
-                    <div className="whitespace-pre-wrap">{aiGuidance}</div>
+                  <div>
+                    <div className="markdown-content">
+                      <ReactMarkdown>{aiGuidance}</ReactMarkdown>
+                    </div>
+                    {aiGuidance && (
+                      <ReportActions
+                        type="emergency"
+                        title={`急救指南 - ${selectedSituation || customSituation}`}
+                        content={aiGuidance}
+                        context={{ 
+                          emergency: selectedCategory?.name,
+                          situation: selectedSituation || customSituation,
+                        }}
+                        aiProvider="AI"
+                      />
+                    )}
                   </div>
                 )}
               </div>
               <div className="p-4 border-t border-[var(--color-border-light)] bg-red-500/5">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-center gap-3">
                   <div className="flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-red-500" />
                     <p className="text-xs text-red-600">
                       此指导仅供参考，请拨打120获取专业帮助
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {!isAnalyzing && aiGuidance && (
-                      <button
-                        onClick={() => handleGetGuidance(selectedSituation || customSituation)}
-                        className="btn btn-secondary py-2 px-4 text-sm"
-                      >
-                        <RefreshCw className="w-4 h-4" />
-                        重新生成
-                      </button>
-                    )}
-                    <a
-                      href="tel:120"
-                      className="btn bg-red-500 text-white hover:bg-red-600 py-2 px-4 text-sm"
-                    >
-                      <Phone className="w-4 h-4" />
-                      拨打120
-                    </a>
-                  </div>
+                  <a
+                    href="tel:120"
+                    className="btn bg-red-500 text-white hover:bg-red-600 py-2 px-3 text-sm"
+                  >
+                    <Phone className="w-4 h-4" />
+                    拨打120
+                  </a>
                 </div>
               </div>
             </motion.div>
