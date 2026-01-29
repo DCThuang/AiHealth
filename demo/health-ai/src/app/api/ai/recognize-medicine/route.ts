@@ -24,66 +24,49 @@ export async function POST(request: NextRequest) {
     let messages: any[] = [];
     
     if (image) {
-      // 图片识别模式
-      const bytes = await image.arrayBuffer();
-      const base64 = Buffer.from(bytes).toString('base64');
-      const mimeType = image.type || 'image/jpeg';
-      
-      prompt = `请分析这张药品图片，识别以下信息并以JSON格式返回：
-{
-  "name": "药品名称（通用名）",
-  "brand": "品牌名（如果可见）",
-  "specification": "规格（如500mg/片）",
-  "dosagePerUnit": 药片/胶囊的单位剂量数值（仅数字，如500）,
-  "unit": "单位（mg、g、ml等）",
-  "form": "剂型（片剂、胶囊、口服液等）",
-  "manufacturer": "生产厂家（如果可见）",
-  "usage": "常见用法用量建议",
-  "indications": ["适应症1", "适应症2"],
-  "sideEffects": ["常见副作用1", "常见副作用2"],
-  "contraindications": ["禁忌1", "禁忌2"],
-  "confidence": 置信度0-100
-}
-
-如果某些信息无法识别，可以设为null。请确保返回有效的JSON格式。`;
-
-      messages = [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } }
-          ]
-        }
-      ];
+      // 图片识别模式 - Deepseek 不支持视觉模型，提示用户手动输入
+      // 可以考虑用 OCR 服务提取文字后再用 AI 分析
+      return NextResponse.json({ 
+        error: '图片识别功能开发中',
+        suggestion: '请输入药品名称搜索药品信息',
+        tip: '您可以查看药品包装上的名称，然后输入搜索'
+      }, { status: 200 });
     } else if (medicineName) {
       // 药品名称搜索模式
-      prompt = `请根据药品名称"${medicineName}"，提供以下信息并以JSON格式返回：
+      prompt = `你是一个专业的药剂师助手。请根据药品名称"${medicineName}"，提供详细的药品信息。
+
+请以JSON格式返回，不要包含任何其他文字说明，只返回JSON：
 {
   "name": "药品通用名",
-  "brand": "常见品牌名",
+  "brand": "常见品牌名（如芬必得、泰诺等）",
   "specification": "常见规格（如500mg/片）",
-  "dosagePerUnit": 常见单位剂量数值（仅数字，如500）,
-  "unit": "单位（mg、g、ml等）",
+  "dosagePerUnit": 500,
+  "unit": "mg",
   "form": "剂型（片剂、胶囊、口服液等）",
-  "commonDosages": ["常见规格1", "常见规格2"],
-  "usage": "标准用法用量",
+  "commonDosages": ["规格1", "规格2"],
+  "usage": "标准用法用量，如每次1-2片，每日3次",
   "indications": ["适应症1", "适应症2"],
   "sideEffects": ["常见副作用1", "常见副作用2"],
   "contraindications": ["禁忌1", "禁忌2"],
-  "interactions": ["药物相互作用1", "药物相互作用2"],
+  "interactions": ["药物相互作用1"],
   "foodInteractions": ["食物相互作用"],
-  "confidence": 置信度0-100
+  "confidence": 90
 }
 
-请确保返回有效的JSON格式。如果找不到该药品，返回 {"error": "未找到该药品", "suggestions": ["可能的药品1", "可能的药品2"]}`;
+注意：dosagePerUnit 必须是数字类型，不要加引号。如果是复方制剂或找不到确切剂量，可以设为0。`;
 
       messages = [
+        { 
+          role: 'system', 
+          content: '你是一个专业的药剂师助手，帮助用户了解药品信息。请始终以JSON格式返回信息，不要包含markdown代码块标记。' 
+        },
         { role: 'user', content: prompt }
       ];
     } else {
       return NextResponse.json({ error: '请提供药品图片或名称' }, { status: 400 });
     }
+    
+    console.log('Calling Deepseek API for medicine:', medicineName);
     
     // 调用 AI API
     const response = await fetch('https://api.deepseek.com/chat/completions', {
@@ -93,7 +76,7 @@ export async function POST(request: NextRequest) {
         'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: image ? 'deepseek-vision' : 'deepseek-chat',
+        model: 'deepseek-chat',
         messages,
         max_tokens: 1500,
         temperature: 0.3,
@@ -101,34 +84,19 @@ export async function POST(request: NextRequest) {
     });
     
     if (!response.ok) {
-      // 如果视觉模型不可用，尝试使用文字模型
-      if (image) {
-        // 退回到文字提示模式
-        const textResponse = await fetch('https://api.deepseek.com/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            model: 'deepseek-chat',
-            messages: [{
-              role: 'user',
-              content: '用户上传了药品图片但视觉识别不可用。请告诉用户可以手动输入药品名称来搜索药品信息。返回JSON格式: {"error": "图片识别暂不可用", "suggestion": "请输入药品名称搜索"}'
-            }],
-            max_tokens: 200,
-          }),
-        });
-        
-        if (textResponse.ok) {
-          const textData = await textResponse.json();
-          return NextResponse.json({ 
-            error: '图片识别暂不可用，请输入药品名称搜索',
-            suggestion: '您可以输入药品名称（如"阿莫西林"）来搜索药品信息'
-          });
-        }
+      const errorText = await response.text();
+      console.error('Deepseek API error:', response.status, errorText);
+      
+      // 根据错误码返回更具体的错误信息
+      if (response.status === 401) {
+        return NextResponse.json({ error: 'API密钥无效，请检查配置' }, { status: 500 });
+      } else if (response.status === 429) {
+        return NextResponse.json({ error: '请求过于频繁，请稍后再试' }, { status: 429 });
+      } else if (response.status === 400) {
+        return NextResponse.json({ error: '请求参数错误' }, { status: 400 });
       }
-      throw new Error('AI服务调用失败');
+      
+      return NextResponse.json({ error: `AI服务暂时不可用 (${response.status})` }, { status: 500 });
     }
     
     const data = await response.json();
