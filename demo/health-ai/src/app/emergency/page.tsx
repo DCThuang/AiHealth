@@ -7,7 +7,6 @@ import {
   Phone,
   Heart,
   Flame,
-  Droplets,
   Bone,
   Brain,
   Bug,
@@ -17,11 +16,9 @@ import {
   X,
   ChevronRight,
   AlertCircle,
-  RefreshCw,
   Send,
   Thermometer,
   Wind,
-  BookOpen,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import ReportActions from '@/components/ReportActions';
@@ -301,43 +298,24 @@ export default function EmergencyPage() {
               <span className="text-xs text-[var(--color-text-muted)] ml-auto">点击即可查看急救指南</span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-              {selectedCategory.situations.map((situation) => {
-                const hasGuide = hasPresetGuide(situation);
-                return (
-                  <motion.button
-                    key={situation}
-                    className="p-4 rounded-xl text-left transition-all bg-[var(--color-bg)] hover:shadow-md hover:ring-2 hover:ring-offset-2"
-                    style={{
-                      ['--tw-ring-color' as string]: selectedCategory.color,
-                    }}
-                    onClick={() => {
-                      setSelectedSituation(situation);
-                      // 点击即直接获取指南，无需额外操作
-                      handleGetGuidance(situation);
-                    }}
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-[var(--color-text)]">{situation}</span>
-                      {hasGuide ? (
-                        <BookOpen 
-                          className="w-4 h-4 text-emerald-500" 
-                          title="预设指南，即时显示"
-                        />
-                      ) : (
-                        <Sparkles 
-                          className="w-4 h-4 text-amber-500" 
-                          title="AI生成指南"
-                        />
-                      )}
-                    </div>
-                    <span className={`text-xs mt-1 block ${hasGuide ? 'text-emerald-600' : 'text-amber-600'}`}>
-                      {hasGuide ? '预设指南 · 即时查看' : 'AI指南 · 智能生成'}
-                    </span>
-                  </motion.button>
-                );
-              })}
+              {selectedCategory.situations.map((situation) => (
+                <motion.button
+                  key={situation}
+                  className="p-4 rounded-xl text-left transition-all bg-[var(--color-bg)] hover:shadow-md hover:ring-2 hover:ring-offset-2 flex items-center justify-between"
+                  style={{
+                    ['--tw-ring-color' as string]: selectedCategory.color,
+                  }}
+                  onClick={() => {
+                    setSelectedSituation(situation);
+                    handleGetGuidance(situation);
+                  }}
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                >
+                  <span className="font-medium text-[var(--color-text)]">{situation}</span>
+                  <ChevronRight className="w-4 h-4 text-[var(--color-text-muted)]" />
+                </motion.button>
+              ))}
             </div>
           </motion.div>
         )}
