@@ -209,22 +209,31 @@ export default function EmergencyPage() {
         </div>
       </motion.div>
 
-      {/* Quick Emergency Input */}
+      {/* Quick Emergency Input - For uncommon situations */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1 }}
         className="card p-6"
       >
-        <h2 className="font-semibold text-[var(--color-text)] mb-4">快速描述紧急情况</h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-semibold text-[var(--color-text)]">描述紧急情况</h2>
+          <span className="text-xs text-[var(--color-text-muted)] flex items-center gap-1">
+            <Sparkles className="w-3 h-3 text-amber-500" />
+            AI智能分析
+          </span>
+        </div>
+        <p className="text-sm text-[var(--color-text-muted)] mb-3">
+          找不到匹配的情况？直接描述您遇到的紧急状况，AI将为您提供指导
+        </p>
         <div className="flex gap-3">
           <input
             type="text"
             className="input flex-1"
-            placeholder="描述紧急情况，如：有人突然晕倒了..."
+            placeholder="例如：有人突然晕倒、孩子误食异物、老人呼吸急促..."
             value={customSituation}
             onChange={(e) => setCustomSituation(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleGetGuidance()}
+            onKeyDown={(e) => e.key === 'Enter' && customSituation && handleGetGuidance()}
           />
           <button
             className="btn btn-primary"
@@ -232,7 +241,7 @@ export default function EmergencyPage() {
             disabled={!customSituation || isAnalyzing}
           >
             {isAnalyzing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-            获取指导
+            AI分析
           </button>
         </div>
       </motion.div>
@@ -289,6 +298,7 @@ export default function EmergencyPage() {
             <div className="flex items-center gap-3 mb-4">
               <selectedCategory.icon className="w-6 h-6" style={{ color: selectedCategory.color }} />
               <h2 className="font-semibold text-[var(--color-text)]">{selectedCategory.name} - 常见情况</h2>
+              <span className="text-xs text-[var(--color-text-muted)] ml-auto">点击即可查看急救指南</span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
               {selectedCategory.situations.map((situation) => {
@@ -296,67 +306,39 @@ export default function EmergencyPage() {
                 return (
                   <motion.button
                     key={situation}
-                    className={`p-4 rounded-xl text-left transition-all ${
-                      selectedSituation === situation
-                        ? 'ring-2 ring-offset-2'
-                        : 'bg-[var(--color-bg)] hover:shadow-md'
-                    }`}
+                    className="p-4 rounded-xl text-left transition-all bg-[var(--color-bg)] hover:shadow-md hover:ring-2 hover:ring-offset-2"
                     style={{
-                      backgroundColor: selectedSituation === situation ? `${selectedCategory.color}15` : undefined,
-                      ringColor: selectedCategory.color,
+                      ['--tw-ring-color' as string]: selectedCategory.color,
                     }}
-                    onClick={() => setSelectedSituation(situation)}
+                    onClick={() => {
+                      setSelectedSituation(situation);
+                      // 点击即直接获取指南，无需额外操作
+                      handleGetGuidance(situation);
+                    }}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-medium text-[var(--color-text)]">{situation}</span>
-                      {hasGuide && (
+                      {hasGuide ? (
                         <BookOpen 
                           className="w-4 h-4 text-emerald-500" 
-                          title="有预设指南，无需联网"
+                          title="预设指南，即时显示"
+                        />
+                      ) : (
+                        <Sparkles 
+                          className="w-4 h-4 text-amber-500" 
+                          title="AI生成指南"
                         />
                       )}
                     </div>
-                    {hasGuide && (
-                      <span className="text-xs text-emerald-600 mt-1 block">预设指南</span>
-                    )}
+                    <span className={`text-xs mt-1 block ${hasGuide ? 'text-emerald-600' : 'text-amber-600'}`}>
+                      {hasGuide ? '预设指南 · 即时查看' : 'AI指南 · 智能生成'}
+                    </span>
                   </motion.button>
                 );
               })}
             </div>
-
-            {selectedSituation && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-6 space-y-4"
-              >
-                <div>
-                  <label className="text-sm text-[var(--color-text-secondary)] block mb-2">
-                    补充信息（可选）
-                  </label>
-                  <textarea
-                    className="input min-h-[80px] resize-none"
-                    placeholder="如：患者年龄、当前状态、已采取的措施等..."
-                    value={additionalInfo}
-                    onChange={(e) => setAdditionalInfo(e.target.value)}
-                  />
-                </div>
-                <button
-                  className="btn btn-primary w-full py-4"
-                  onClick={() => handleGetGuidance(selectedSituation)}
-                  disabled={isAnalyzing}
-                >
-                  {isAnalyzing ? (
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-5 h-5" />
-                  )}
-                  获取AI急救指导
-                </button>
-              </motion.div>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
